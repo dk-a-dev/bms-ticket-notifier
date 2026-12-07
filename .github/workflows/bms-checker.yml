@@ -2,8 +2,9 @@ name: BMS Ticket Checker
 
 on:
   schedule:
-    # Every 30 minutes
-    - cron: '*/30 * * * *'
+    # Every 15 minutes, offset from the start of the hour to reduce queue delays.
+    - cron: '5,20,35,50 * 17-23 12 *'
+      timezone: 'Asia/Kolkata'
   workflow_dispatch:  # Manual trigger button
 
 jobs:
@@ -32,6 +33,8 @@ jobs:
           RESEND_FROM_EMAIL: ${{ secrets.RESEND_FROM_EMAIL }}
           BMS_URL: ${{ vars.BMS_URL }}
           BMS_DATES: ${{ vars.BMS_DATES }}
+          BMS_START_DATE: ${{ vars.BMS_START_DATE }}
+          BMS_END_DATE: ${{ vars.BMS_END_DATE }}
           BMS_THEATRE: ${{ vars.BMS_THEATRE }}
           BMS_TIME: ${{ vars.BMS_TIME }}
         run: uv run main.py

@@ -11,9 +11,10 @@ import re
 import sys
 import json
 from html import escape
-from datetime import datetime
+from datetime import date, datetime
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 import requests
 
 # ──────────────────────────────────────────────────────────────────────
@@ -183,14 +184,16 @@ def fetch_bms(event_code, date_code, region_code, region_slug,
 # PARSERS
 # ──────────────────────────────────────────────────────────────────────
 def parse_movie_info(data):
-    info = {"name": "Unknown Movie", "language": ""}
+    info = {"name": "Unknown Movie", "language": "", "format": ""}
     for w in data.get("data", {}).get("topStickyWidgets", []):
         if w.get("type") == "horizontal-text-list":
             for item in w.get("data", []):
                 for row in item.get("leftText", {}).get("data", []):
                     for c in row.get("components", []):
                         if "•" in c.get("text", ""):
-                            info["language"] = c["text"].strip()
+                            info["language"], info["format"] = (
+                                part.strip() for part in c["text"].split("•", 1)
+                            )
     bs = data.get("data", {}).get("bottomSheetData", {})
     for w in bs.get("format-selector", {}).get("widgets", []):
         if w.get("type") == "vertical-text-list":
@@ -198,6 +201,13 @@ def parse_movie_info(data):
                 if d.get("styleId") == "bottomsheet-subtitle":
                     info["name"] = d.get("text", info["name"])
     return info
+
+
+def format_show_date(date_code):
+    try:
+        return datetime.strptime(date_code, "%Y%m%d").strftime("%a, %d %b %Y")
+    except (TypeError, ValueError):
+        return date_code or "Date unavailable"
 
 
 def parse_dates(data):
@@ -276,6 +286,12 @@ def filter_shows(shows, theatre_filter, time_periods, date_codes):
                     if d.strip()) if date_codes else set()
 
     for s in shows:
+        if "DOLBY" not in (s.screen_attr or "").upper():
+            continue
+        s.categories = [c for c in s.categories if _under_1000(c.price)]
+        if not s.categories:
+            continue
+
         # Theatre filter
         if kws:
             name_lower = s.venue_name.lower()
@@ -304,6 +320,13 @@ def filter_shows(shows, theatre_filter, time_periods, date_codes):
 
         result.append(s)
     return result
+
+
+def _under_1000(price):
+    try:
+        return float(price) < 1000
+    except (TypeError, ValueError):
+        return False
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -354,7 +377,7 @@ def detect_changes(old_state, new_state):
         old_status = old_dates.get(dc)
         if (old_status == "NOT_OPEN"
                 and status in ("BOOKABLE", "AVAILABLE")):
-            changes.append(f"📅 NEW DATE OPENED: {dc}")
+            changes.append(f"🗓️ NEW DATE OPENED: {format_show_date(dc)}")
 
     old_shows = old_state.get("shows", {})
     new_shows = new_state.get("shows", {})
@@ -363,7 +386,7 @@ def detect_changes(old_state, new_state):
     for key in set(new_shows) - set(old_shows):
         s = new_shows[key]
         changes.append(
-            f"🆕 NEW: {s['venue']} {s['time']} [{s['date']}] "
+            f"🆕 NEW: {s['venue']} {format_show_date(s['date'])} {s['time']} "
             f"— {s['cat']} ₹{s['price']}"
         )
 
@@ -375,8 +398,9 @@ def detect_changes(old_state, new_state):
                 new_s["status"], ("UNKNOWN", "⚪")
             )
             changes.append(
-                f"{ico} BACK: {new_s['venue']} {new_s['time']} "
-                f"[{new_s['date']}] — {new_s['cat']} → {lbl}"
+                f"{ico} BACK: {new_s['venue']} "
+                f"{format_show_date(new_s['date'])} {new_s['time']} "
+                f"— {new_s['cat']} → {lbl}"
             )
 
     return changes
@@ -434,6 +458,7 @@ def send_email(subject, changes, shows, movie_info):
                 f'<tr>'
                 f'<td style="padding:5px 8px;border-bottom:1px solid #ddd;'
                 f'font-size:13px;vertical-align:top;">'
+                f'{escape(format_show_date(s.date_code))}<br>'
                 f'{escape(s.time)}{fmt}</td>'
                 f'<td style="padding:5px 8px;border-bottom:1px solid #ddd;'
                 f'font-size:13px;vertical-align:top;">'
@@ -493,7 +518,9 @@ def send_email(subject, changes, shows, movie_info):
                 for c in s.categories
             )
             fmt = f" [{s.screen_attr}]" if s.screen_attr else ""
-            plain_lines.append(f"  {s.time}{fmt} - {cats}")
+            plain_lines.append(
+                f"  {format_show_date(s.date_code)} {s.time}{fmt} - {cats}"
+            )
     plain_lines.extend(["", "This is an automated alert from BMS Ticket Notifier."])
     plain = "\n".join(plain_lines)
 
@@ -527,6 +554,13 @@ def send_email(subject, changes, shows, movie_info):
 def main():
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     print(f"[{now_str}] BMS Ticket Checker — CI mode")
+
+    today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    start_date = date.fromisoformat(os.getenv("BMS_START_DATE", "2026-12-17"))
+    end_date = date.fromisoformat(os.getenv("BMS_END_DATE", "2026-12-23"))
+    if not start_date <= today <= end_date:
+        print(f"  Monitoring window: {start_date} through {end_date}; today is {today}.")
+        return
 
     # Parse config
     parsed = parse_bms_url(CONFIG["url"])
@@ -576,7 +610,15 @@ def main():
         print("  ❌ No showtimes found.")
         sys.exit(0)
 
-    print(f"  🎬 {movie_info['name']}  {movie_info['language']}")
+    event_format = movie_info.get("format", "")
+    if movie_info.get("language", "").strip().casefold() != "english":
+        print(f"  No English listing returned (language: {movie_info.get('language') or 'unknown'}).")
+        return
+    if "DOLBY" not in event_format.upper() or "2D" not in event_format.upper():
+        print(f"  No Dolby 2D listing returned (format: {event_format or 'unknown'}).")
+        return
+
+    print(f"  🎬 {movie_info['name']}  {movie_info['language']} • {event_format}")
 
     # Apply filters
     filtered = filter_shows(
@@ -588,7 +630,9 @@ def main():
     print(f"  📊 {len(filtered)} showtime(s) after filters")
 
     # Build state & detect changes
-    new_state = build_state(filtered, all_dates)
+    matching_dates = {s.date_code for s in filtered}
+    matching_dates = [d for d in all_dates if d.date_code in matching_dates]
+    new_state = build_state(filtered, matching_dates)
     old_state = load_state()
 
     changes = []
@@ -616,7 +660,10 @@ def main():
             for c in s.categories
         )
         fmt = f"|{s.screen_attr}" if s.screen_attr else ""
-        print(f"    {s.venue_name} — {s.time}{fmt} [{s.date_code}] — {cats}")
+        print(
+            f"    {s.venue_name} — {format_show_date(s.date_code)} "
+            f"{s.time}{fmt} — {cats}"
+        )
 
     print("\n  Done.")
 

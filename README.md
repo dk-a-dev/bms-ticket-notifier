@@ -2,7 +2,7 @@
 
 Automatically monitors [BookMyShow](https://in.bookmyshow.com) for ticket availability and sends you an email alert when something changes.
 
-Runs every n minutes via GitHub Actions. (You can set it via cron jobs, tho GH Actions doesn't kick in accurately)
+This fork checks every 15 minutes from December 17–23, 2026 (Asia/Kolkata) via GitHub Actions.
 
 ## How It Works
 
