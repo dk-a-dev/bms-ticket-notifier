@@ -6,5 +6,6 @@ readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     "curl_cffi>=0.13.0",
+    "psycopg[binary]>=3.2",
     "requests>=2.32.5",
 ]

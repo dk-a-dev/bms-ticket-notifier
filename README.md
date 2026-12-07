@@ -2,12 +2,12 @@
 
 Automatically monitors [BookMyShow](https://in.bookmyshow.com) for ticket availability and sends you an email alert when something changes.
 
-This setup runs as a macOS LaunchAgent every 15 minutes from December 7, 2026 through January 4, 2027 (Asia/Kolkata). It checks English Dolby 2D listings, all Dolby 2D variants, and ticket categories under ₹1,200. The checker uses the local BookMyShow connection because GitHub-hosted runners receive HTTP 403 from BookMyShow.
+This fork runs as a Northflank cron job every 15 minutes from December 7, 2026 through January 4, 2027 (Asia/Kolkata). It checks English Dolby 2D listings and ticket categories under ₹1,200. The latest comparison snapshot is a single JSONB row in the existing Schism Postgres addon; no extra volume is used. The checker uses `curl_cffi` because GitHub-hosted runners receive HTTP 403 from BookMyShow.
 
 ## How It Works
 
 1. Fetches showtimes from the BookMyShow API for a given movie URL
-2. Compares results with the previous check (stored in `bms_state.json`)
+2. Compares results with the previous check (stored in the `bms_notifier` database)
 3. Sends an HTML email via [Resend](https://resend.com) if anything changed (new shows, dates opening, availability updates)
 
 ## Setup

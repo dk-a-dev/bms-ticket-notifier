@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 import requests
+import psycopg
+from psycopg.types.json import Jsonb
 from curl_cffi import requests as cffi_requests
 
 # ──────────────────────────────────────────────────────────────────────
@@ -35,7 +37,8 @@ RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
 RESEND_TO_EMAIL = os.getenv("RESEND_TO_EMAIL", "")
 RESEND_FROM_EMAIL = os.getenv("RESEND_FROM_EMAIL", "aviiciii@resend.dev")
 
-STATE_FILE = os.getenv("BMS_STATE_FILE", "bms_state.json")
+STATE_DATABASE_URL = os.getenv("BMS_DATABASE_URL", "")
+STATE_DATABASE = "bms_notifier"
 
 # ──────────────────────────────────────────────────────────────────────
 # CONSTANTS
@@ -354,16 +357,45 @@ def _below_1200(price):
 # STATE (for change detection between runs)
 # ──────────────────────────────────────────────────────────────────────
 def load_state():
-    try:
-        with open(STATE_FILE) as f:
-            return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
-        return {}
+    with _state_db_connection() as conn:
+        row = conn.execute(
+            "SELECT state FROM bms_ticket_notifier_state WHERE id = TRUE"
+        ).fetchone()
+        return row[0] if row else {}
 
 
 def save_state(state):
-    with open(STATE_FILE, "w") as f:
-        json.dump(state, f, indent=2)
+    with _state_db_connection() as conn:
+        conn.execute(
+            """INSERT INTO bms_ticket_notifier_state (id, state)
+               VALUES (TRUE, %s)
+               ON CONFLICT (id) DO UPDATE
+               SET state = EXCLUDED.state, updated_at = now()""",
+            (Jsonb(state),),
+        )
+
+
+def _state_db_connection():
+    if not STATE_DATABASE_URL:
+        raise RuntimeError("BMS_DATABASE_URL is not configured.")
+
+    with psycopg.connect(STATE_DATABASE_URL, autocommit=True) as admin:
+        exists = admin.execute(
+            "SELECT 1 FROM pg_database WHERE datname = %s",
+            (STATE_DATABASE,),
+        ).fetchone()
+        if not exists:
+            admin.execute(f"CREATE DATABASE {STATE_DATABASE}")
+
+    conn = psycopg.connect(STATE_DATABASE_URL, dbname=STATE_DATABASE)
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS bms_ticket_notifier_state (
+               id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+               state JSONB NOT NULL,
+               updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+           )"""
+    )
+    return conn
 
 
 def build_state(shows, dates):
@@ -667,7 +699,7 @@ def main():
     )
     print(f"  📊 {len(filtered)} showtime(s) after filters")
 
-    # Build state & detect changes
+    # Keep only the latest snapshot in the existing Schism Postgres addon.
     matching_dates = {s.date_code for s in filtered}
     matching_dates = [d for d in all_dates if d.date_code in matching_dates]
     new_state = build_state(filtered, matching_dates)
