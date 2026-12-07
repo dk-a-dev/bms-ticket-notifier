@@ -2,7 +2,7 @@
 
 Automatically monitors [BookMyShow](https://in.bookmyshow.com) for ticket availability and sends you an email alert when something changes.
 
-This fork checks every 15 minutes from December 7, 2026 through January 4, 2027 (Asia/Kolkata), for English Dolby 2D shows under ₹1,200.
+This setup runs as a macOS LaunchAgent every 15 minutes from December 7, 2026 through January 4, 2027 (Asia/Kolkata). It checks English Dolby 2D listings, all Dolby 2D variants, and ticket categories under ₹1,200. The checker uses the local BookMyShow connection because GitHub-hosted runners receive HTTP 403 from BookMyShow.
 
 ## How It Works
 
