@@ -3,7 +3,9 @@ name: BMS Ticket Checker
 on:
   schedule:
     # Every 15 minutes, offset from the start of the hour to reduce queue delays.
-    - cron: '5,20,35,50 * 17-23 12 *'
+    - cron: '5,20,35,50 * 7-31 12 *'
+      timezone: 'Asia/Kolkata'
+    - cron: '5,20,35,50 * 1-4 1 *'
       timezone: 'Asia/Kolkata'
   workflow_dispatch:  # Manual trigger button
 

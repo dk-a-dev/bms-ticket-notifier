@@ -2,7 +2,7 @@
 
 Automatically monitors [BookMyShow](https://in.bookmyshow.com) for ticket availability and sends you an email alert when something changes.
 
-This fork checks every 15 minutes from December 17–23, 2026 (Asia/Kolkata) via GitHub Actions.
+This fork checks every 15 minutes from December 7, 2026 through January 4, 2027 (Asia/Kolkata), for English Dolby 2D shows under ₹1,200.
 
 ## How It Works
 
